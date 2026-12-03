@@ -330,18 +330,7 @@
       const container = document.getElementById('projects-grid');
       if (!container) return;
 
-      const allProjects = [...projects];
-      if (!allProjects.some(p => p.link && p.link.includes('tamil-weather'))) {
-        allProjects.push({
-          badge: 'Web Application',
-          title: 'Chennai Weather Tracker',
-          description: 'A 7-day meteorological telemetry dashboard for Chennai, Tamil Nadu powered by the Open-Meteo CMA-GRAPES Global model and D3.js.',
-          technologies: ['JavaScript', 'Tailwind CSS', 'D3.js'],
-          link: './tamil-weather/index.html'
-        });
-      }
-
-      container.innerHTML = allProjects.map(p => {
+      container.innerHTML = projects.map(p => {
         const techList = Array.isArray(p.technologies) 
           ? p.technologies.map(t => `<span>${escapeHtml(t)}</span>`).join(' • ')
           : '';
