@@ -1,7 +1,8 @@
 /**
  * config.js
  * Central configuration for Tailwind CSS theme extensions,
- * Open-Meteo API parameters, and Chennai location metadata.
+ * Open-Meteo API parameters, Chennai location metadata,
+ * and Supabase database connection.
  */
 
 // 1. Tailwind CSS Theme Configuration
@@ -24,7 +25,7 @@ if (typeof tailwind !== 'undefined') {
     };
 }
 
-// 2. Application & API Configuration
+// 2. Application & Open-Meteo API Configuration
 const WEATHER_CONFIG = {
     location: {
         city: 'Chennai',
@@ -67,3 +68,32 @@ const WEATHER_CONFIG = {
         return `${this.api.baseUrl}?${params.toString()}`;
     }
 };
+
+// 3. Supabase Client Configuration
+// SECURITY NOTE: Only use your PUBLIC (anon / sb_publishable_...) key here!
+// NEVER paste a secret (sb_secret_... / service_role) key into frontend JavaScript.
+const SUPABASE_CONFIG = {
+    url: 'YOUR_SUPABASE_PROJECT_URL', // e.g., https://xyzcompany.supabase.co
+    anonKey: 'sb_publishable_L6fXDygGpALopGkuqrgkuQ_NZz5BhyM',
+    tables: {
+        projects: 'projects',
+        weatherLogs: 'weather_logs'
+    }
+};
+
+const isSecretKey = SUPABASE_CONFIG.anonKey && SUPABASE_CONFIG.anonKey.startsWith('sb_secret_');
+if (isSecretKey) {
+    console.error('SECURITY BLOCK: Do not use a sb_secret_ key in frontend config.js! Use your public anon/publishable key instead.');
+}
+
+const isSupabaseConfigured =
+    typeof supabase !== 'undefined' &&
+    !isSecretKey &&
+    SUPABASE_CONFIG.url &&
+    SUPABASE_CONFIG.url.startsWith('http') &&
+    SUPABASE_CONFIG.anonKey &&
+    SUPABASE_CONFIG.anonKey !== 'YOUR_SUPABASE_PUBLIC_PUBLISHABLE_OR_ANON_KEY';
+
+const supabaseClient = isSupabaseConfigured
+    ? supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey)
+    : null;
