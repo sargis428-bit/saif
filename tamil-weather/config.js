@@ -75,9 +75,18 @@ const WEATHER_CONFIG = {
 const SUPABASE_CONFIG = {
     url: 'YOUR_SUPABASE_PROJECT_URL', // e.g., https://xyzcompany.supabase.co
     anonKey: 'sb_publishable_L6fXDygGpALopGkuqrgkuQ_NZz5BhyM',
+    edgeFunctionName: 'chennai-weather',
     tables: {
         projects: 'projects',
         weatherLogs: 'weather_logs'
+    },
+    /**
+     * Builds the Supabase Edge Function URL if Project URL is configured
+     * @returns {string|null}
+     */
+    getEdgeFunctionUrl() {
+        if (!this.url || !this.url.startsWith('http')) return null;
+        return `${this.url.replace(/\/$/, '')}/functions/v1/${this.edgeFunctionName}`;
     }
 };
 
