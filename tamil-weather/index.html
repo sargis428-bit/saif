@@ -1,13 +1,51 @@
-<!-- ... existing code ... -->
-    <!-- Tailwind CSS -->
+<!DOCTYPE html>
+<html lang="en">
+<head>QA8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chennai Weather Tracker • CMA-GRAPES Global</title>
+    <!-- 1. Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <!-- D3.js for interactive charts -->
+    <!-- 2. D3.js for interactive charts -->
     <script src="https://d3js.org/d3.v7.min.js"></script>
-    <!-- Supabase JS Client (Must load before config.js) -->
+    <!-- 3. Supabase JS Client (Must load before config.js) -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- Google Fonts: Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
-<!-- ... existing code ... -->
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- 4. External Tailwind, API & Supabase Configuration -->
+    <script src="config.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased min-h-screen transition-colors duration-200 selection:bg-sky-500 selection:text-white">
+
+    <!-- Main App Container -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        
+        <!-- Top Navigation / Header -->
+        <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-6 border-b border-slate-200 dark:border-slate-800">
+            <div>
+                <div class="flex items-center gap-2.5">
+                    <a href="../index.html" title="Back to Portfolio" class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 hover:bg-sky-500/20 transition-colors">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                        </svg>
+                    </a>
+                    <h1 id="city-title" class="text-2xl sm:text-3xl font-bold tracking-tight">Chennai, Tamil Nadu</h1>
+                </div>
+                <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span id="coords-display">13.0827° N, 80.2707° E</span>
+                    <span>•</span>
+                    <span class="inline-flex items-center gap-1 font-medium text-sky-600 dark:text-sky-400">
+                        <span class="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse"></span>
+                        <span id="model-display">Model: CMA-GRAPES Global</span>
+                    </span>
+                    <span>•</span>
+                    <span id="timezone-display">Asia/Kolkata (IST)</span>
+                </p>
+            </div>
+
+            <!-- Action Controls -->
+            <div class="flex flex-wrap items-center gap-3">
                 <!-- Unit Toggle -->
                 <div class="inline-flex rounded-xl bg-slate-200/70 dark:bg-slate-900 p-1 border border-slate-200 dark:border-slate-800">
                     <button id="btn-unit-c" onclick="setTempUnit('C')" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm transition-all">°C</button>
@@ -24,7 +62,200 @@
 
                 <!-- Refresh Button -->
                 <button id="refresh-btn" onclick="fetchWeatherData()" class="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-medium rounded-xl bg-sky-600 hover:bg-sky-700 active:bg-sky-800 text-white shadow-sm transition-all cursor-pointer">
-<!-- ... existing code ... -->
+                    <svg id="refresh-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                    </svg>
+                    <span>Sync Forecast</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- Custom Notification / Status Banner -->
+        <div id="status-banner" class="hidden mt-4 rounded-xl p-4 text-sm flex items-center justify-between border">
+            <div class="flex items-center gap-3">
+                <span id="status-icon"></span>
+                <span id="status-message" class="font-medium"></span>
+            </div>
+            <button onclick="hideBanner()" class="text-xs opacity-70 hover:opacity-100 px-2 py-1 rounded-lg">Dismiss</button>
+        </div>
+
+        <!-- Loading Skeleton Overlay -->
+        <div id="loading-state" class="py-20 flex flex-col items-center justify-center text-center">
+            <div class="w-12 h-12 rounded-2xl border-4 border-sky-500/20 border-t-sky-500 animate-spin mb-4"></div>
+            <p class="text-base font-medium text-slate-700 dark:text-slate-300">Fetching 7-Day Atmospheric Data for Chennai...</p>
+            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Querying Open-Meteo CMA-GRAPES Global Model</p>
+        </div>
+
+        <!-- Main Dashboard Content (Hidden until loaded) -->
+        <main id="dashboard-content" class="hidden space-y-6 mt-6">
+            
+            <!-- Current / Selected Hour Overview Cards -->
+            <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                
+                <!-- Card 1: Temperature (2m) -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm relative overflow-hidden">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Temperature (2m)</p>
+                            <div class="mt-2 flex items-baseline gap-2">
+                                <span id="curr-temp" class="text-3xl sm:text-4xl font-bold tracking-tight">--°</span>
+                                <span id="curr-temp-feel" class="text-xs font-medium px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400">--</span>
+                            </div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-amber-500/10 text-amber-500">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"></path>
+                            </svg>
+                        </div>
+                    </div>
+                    <p id="curr-time-label" class="text-xs text-slate-500 dark:text-slate-400 mt-4">Current hour reading</p>
+                </div>
+
+                <!-- Card 2: Precipitation / Rain -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Hourly Rainfall</p>
+                            <div class="mt-2 flex items-baseline gap-2">
+                                <span id="curr-rain" class="text-3xl sm:text-4xl font-bold tracking-tight">--</span>
+                                <span class="text-sm font-medium text-slate-500 dark:text-slate-400">mm</span>
+                            </div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-blue-500/10 text-blue-500">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path>
+                            </svg>
+                        </div>
+                    </div>
+                    <p id="curr-rain-status" class="text-xs text-slate-500 dark:text-slate-400 mt-4">Dry conditions expected</p>
+                </div>
+
+                <!-- Card 3: Wind Speed (70m) -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Wind Speed (70m)</p>
+                            <div class="mt-2 flex items-baseline gap-2">
+                                <span id="curr-wind-speed" class="text-3xl sm:text-4xl font-bold tracking-tight">--</span>
+                                <span class="text-sm font-medium text-slate-500 dark:text-slate-400">km/h</span>
+                            </div>
+                        </div>
+                        <div class="p-2.5 rounded-xl bg-teal-500/10 text-teal-500">
+                            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
+                            </svg>
+                        </div>
+                    </div>
+                    <p id="curr-wind-desc" class="text-xs text-slate-500 dark:text-slate-400 mt-4">Boundary layer flow</p>
+                </div>
+
+                <!-- Card 4: Wind Direction (140m) -->
+                <div class="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                    <div class="flex items-start justify-between">
+                        <div>
+                            <p class="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Wind Vector (140m)</p>
+                            <div class="mt-2 flex items-baseline gap-2">
+                                <span id="curr-wind-dir-deg" class="text-3xl sm:text-4xl font-bold tracking-tight">--°</span>
+                                <span id="curr-wind-dir-cardinal" class="text-sm font-semibold px-2 py-0.5 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">--</span>
+                            </div>
+                        </div>
+                        <!-- Rotating Compass Arrow -->
+                        <div class="w-11 h-11 rounded-full border border-slate-200 dark:border-slate-700 flex items-center justify-center bg-slate-50 dark:bg-slate-800 relative">
+                            <span class="text-[8px] font-bold text-slate-400 absolute top-0.5">N</span>
+                            <svg id="compass-arrow" class="w-5 h-5 text-indigo-500 transition-transform duration-500" fill="currentColor" viewBox="0 0 20 20">
+                                <path d="M10 2l4.5 14-4.5-3.5L5.5 16 10 2z"/>
+                            </svg>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-4">Upper-level coastal breeze</p>
+                </div>
+
+            </section>
+
+            <!-- 7-Day Selector Strip -->
+            <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-semibold text-slate-800 dark:text-slate-200">7-Day Outlook (Select Day to Inspect)</h2>
+                    <span class="text-xs text-slate-400">Daily Min / Max & Total Rain</span>
+                </div>
+                <div id="day-selector-grid" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+                    <!-- Populated via app.js -->
+                </div>
+            </section>
+
+            <!-- Interactive D3 Chart Section -->
+            <section class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                    <div>
+                        <h2 id="chart-title" class="text-base sm:text-lg font-bold">24-Hour Atmospheric Profile</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Hover or tap across the timeline to inspect hourly metrics</p>
+                    </div>
+                    <!-- Metric Legend -->
+                    <div class="flex flex-wrap items-center gap-4 text-xs font-medium">
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-3 h-3 rounded-full bg-amber-500"></span>
+                            <span>Temp (2m)</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-3 h-3 rounded-sm bg-blue-500/70"></span>
+                            <span>Rain (mm)</span>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <span class="w-3 h-0.5 bg-teal-500 border-t-2 border-dashed border-teal-500"></span>
+                            <span>Wind 70m (km/h)</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Responsive D3 Chart Container -->
+                <div id="chart-wrapper" class="relative w-full h-64 sm:h-80 select-none">
+                    <svg id="weather-chart" class="w-full h-full overflow-visible"></svg>
+                    <!-- Floating Tooltip -->
+                    <div id="chart-tooltip" class="hidden pointer-events-none absolute z-20 bg-slate-900/95 dark:bg-slate-800/95 text-white text-xs rounded-xl p-3 shadow-xl border border-slate-700 backdrop-blur-sm min-w-[165px]">
+                        <div id="tt-time" class="font-bold text-sky-400 border-b border-slate-700 pb-1 mb-1.5">--</div>
+                        <div class="space-y-1">
+                            <div class="flex justify-between gap-4">
+                                <span class="text-slate-300">Temp (2m):</span>
+                                <span id="tt-temp" class="font-semibold text-amber-400">--</span>
+                            </div>
+                            <div class="flex justify-between gap-4">
+                                <span class="text-slate-300">Rain:</span>
+                                <span id="tt-rain" class="font-semibold text-blue-400">--</span>
+                            </div>
+                            <div class="flex justify-between gap-4">
+                                <span class="text-slate-300">Wind (70m):</span>
+                                <span id="tt-wind" class="font-semibold text-teal-400">--</span>
+                            </div>
+                            <div class="flex justify-between gap-4">
+                                <span class="text-slate-300">Dir (140m):</span>
+                                <span id="tt-dir" class="font-semibold text-indigo-300">--</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Detailed Hourly Breakdown Table -->
+            <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+                <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                        <h3 id="table-heading" class="text-base font-bold">Hourly Telemetry Breakdown</h3>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Tap any row to update the summary cards above</p>
+                    </div>
+                    <span id="last-updated-tag" class="text-xs text-slate-400"></span>
+                </div>
+                
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50/80 dark:bg-slate-850 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                                <th class="py-3 px-4">Time (IST)</th>
+                                <th class="py-3 px-4">Temp (2m)</th>
+                                <th class="py-3 px-4">Rainfall</th>
+                                <th class="py-3 px-4">Wind (70m)</th>
+                                <th class="py-3 px-4">Direction (140m)</th>
+                            </tr>
+                        </thead>
                         <tbody id="hourly-table-body" class="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
                             <!-- Populated via app.js -->
                         </tbody>
@@ -71,4 +302,15 @@
             </section>
 
         </main>
-<!-- ... existing code ... -->
+
+        <!-- Footer -->
+        <footer class="mt-10 pt-6 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <p>Weather data provided by <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer" class="text-sky-600 dark:text-sky-400 hover:underline font-medium">Open-Meteo API</a> (CMA-GRAPES Global Numerical Weather Prediction).</p>
+            <p id="footer-coords">Coordinates: Chennai, Tamil Nadu, India (13.0827°N, 80.2707°E)</p>
+        </footer>
+    </div>
+
+    <!-- 5. Main Application Logic (Must load at end of body after DOM & config.js) -->
+    <script src="app.js"></script>
+</body>
+</html>

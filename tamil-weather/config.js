@@ -73,9 +73,9 @@ const WEATHER_CONFIG = {
 // SECURITY NOTE: Only use your PUBLIC (anon / sb_publishable_...) key here!
 // NEVER paste a secret (sb_secret_... / service_role) key into frontend JavaScript.
 const SUPABASE_CONFIG = {
-    url: 'YOUR_SUPABASE_PROJECT_URL', // e.g., https://xyzcompany.supabase.co
+    url: 'https://fvfhueohievwjqwtkshg.supabase.co',
     anonKey: 'sb_publishable_L6fXDygGpALopGkuqrgkuQ_NZz5BhyM',
-    edgeFunctionName: 'chennai-weather',
+    edgeFunctionName: 'dynamic-processor',
     tables: {
         projects: 'projects',
         weatherLogs: 'weather_logs'
