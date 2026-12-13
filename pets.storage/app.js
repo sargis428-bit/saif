@@ -205,26 +205,63 @@ function setupEventListeners() {
 }
 
 // ============================================================================
-// SUPABASE EDGE FUNCTION AI INTEGRATION
+// SUPABASE EDGE FUNCTION AI INTEGRATION (WITH EXPLICIT SESSION & ERROR HANDLING)
 // ============================================================================
 async function invokeVetAI({ prompt, category = 'general', context = '', mode = 'chat' }) {
   if (!supabaseClient) {
     throw new Error('Supabase client is not initialized. Check config.js.');
   }
 
-  const { data, error } = await supabaseClient.functions.invoke(AI_EDGE_FUNCTION_NAME, {
-    body: { prompt, category, context, mode }
-  });
-
-  if (error) {
-    throw new Error(error.message || 'Failed to reach MarbleVet AI service.');
+  // Ensure an active Supabase Auth session exists before invoking the Edge Function
+  const { data: { session }, error: sessionError } = await supabaseClient.auth.getSession();
+  if (sessionError || !session?.access_token) {
+    throw new Error('No active Supabase session found. Please sign out and sign in with a valid Supabase account.');
   }
 
-  if (data?.error) {
-    throw new Error(data.error);
-  }
+  const functionUrl = `${SUPABASE_URL}/functions/v1/${AI_EDGE_FUNCTION_NAME}`;
 
-  return data?.reply || 'No response returned from AI.';
+  try {
+    const response = await fetch(functionUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${session.access_token}`
+      },
+      body: JSON.stringify({ prompt, category, context, mode })
+    });
+
+    const rawText = await response.text();
+    let parsed = {};
+    try {
+      parsed = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      parsed = { error: rawText };
+    }
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Error(
+          `Edge Function "${AI_EDGE_FUNCTION_NAME}" was not found (404). Make sure it is deployed in Supabase Dashboard -> Edge Functions.`
+        );
+      }
+      throw new Error(parsed.error || `Edge Function error (${response.status}): ${rawText || 'Unknown error'}`);
+    }
+
+    if (parsed.error) {
+      throw new Error(parsed.error);
+    }
+
+    return parsed.reply || 'No response returned from AI.';
+  } catch (err) {
+    // Surface actionable diagnostics if the browser blocks the request (CORS / undeployed / network)
+    if (err instanceof TypeError && err.message.includes('fetch')) {
+      throw new Error(
+        `Network/CORS error reaching "${AI_EDGE_FUNCTION_NAME}". Verify that the function is deployed in Supabase Edge Functions and "Verify JWT" is toggled off or your session is valid.`
+      );
+    }
+    throw err;
+  }
 }
 
 function appendAIChatBubble(sender, text, isError = false) {
