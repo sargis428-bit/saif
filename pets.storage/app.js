@@ -22,6 +22,7 @@ const LOCAL_STORAGE_COMMENTS_KEY = 'marblevet_comments_db';
 const LOCAL_STORAGE_PRIVACY_KEY = 'marblevet_privacy_consent';
 const LOCAL_STORAGE_SETTINGS_KEY = 'marblevet_app_settings';
 const STORAGE_BUCKET_NAME = 'pet-attachments';
+const AI_EDGE_FUNCTION_NAME = 'vet-ai-assistant';
 
 // Allowed MIME types and file extensions for upload validation
 const ALLOWED_MIME_TYPES = [
@@ -98,8 +99,26 @@ function setupEventListeners() {
   // Main Role-Based App Navigation Tabs
   document.getElementById('tab-nav-log').addEventListener('click', () => switchAppTab('log'));
   document.getElementById('tab-nav-community').addEventListener('click', () => switchAppTab('community'));
+  document.getElementById('tab-nav-ai').addEventListener('click', () => switchAppTab('ai'));
   document.getElementById('tab-nav-moderator').addEventListener('click', () => switchAppTab('moderator'));
   document.getElementById('tab-nav-admin').addEventListener('click', () => switchAppTab('admin'));
+
+  // AI Assistant Controls
+  document.getElementById('ai-chat-form').addEventListener('submit', handleAIChatSubmit);
+  document.getElementById('btn-ai-clear').addEventListener('click', resetAIChat);
+  document.getElementById('btn-ai-improve-draft').addEventListener('click', handleImproveDraftWithAI);
+  document.getElementById('btn-ai-analyze-post').addEventListener('click', handleAnalyzeCurrentPostWithAI);
+
+  document.querySelectorAll('.ai-quick-prompt').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const promptText = btn.getAttribute('data-prompt');
+      if (promptText.toLowerCase().includes('private health logs')) {
+        document.getElementById('ai-include-logs').checked = true;
+      }
+      document.getElementById('ai-chat-input').value = promptText;
+      document.getElementById('ai-chat-form').dispatchEvent(new Event('submit'));
+    });
+  });
 
   // Moderator Sub-Tabs
   document.getElementById('mod-subtab-posts').addEventListener('click', () => switchModSubtab('posts'));
@@ -183,6 +202,172 @@ function setupEventListeners() {
   });
 
   document.getElementById('search-input').addEventListener('input', renderPosts);
+}
+
+// ============================================================================
+// SUPABASE EDGE FUNCTION AI INTEGRATION
+// ============================================================================
+async function invokeVetAI({ prompt, category = 'general', context = '', mode = 'chat' }) {
+  if (!supabaseClient) {
+    throw new Error('Supabase client is not initialized. Check config.js.');
+  }
+
+  const { data, error } = await supabaseClient.functions.invoke(AI_EDGE_FUNCTION_NAME, {
+    body: { prompt, category, context, mode }
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Failed to reach MarbleVet AI service.');
+  }
+
+  if (data?.error) {
+    throw new Error(data.error);
+  }
+
+  return data?.reply || 'No response returned from AI.';
+}
+
+function appendAIChatBubble(sender, text, isError = false) {
+  const container = document.getElementById('ai-chat-messages');
+  const wrapper = document.createElement('div');
+
+  if (sender === 'user') {
+    wrapper.className = 'bg-stone-900 border border-stone-800 rounded-lg p-3.5 text-xs text-stone-200 leading-relaxed ml-8';
+    wrapper.innerHTML = `
+      <div class="font-bold text-amber-300 mb-1">@${escapeHtml(currentProfile?.username || 'you')}</div>
+      <div class="whitespace-pre-wrap">${escapeHtml(text)}</div>
+    `;
+  } else {
+    wrapper.className = isError
+      ? 'bg-rose-950/50 border border-rose-800/70 rounded-lg p-3.5 text-xs text-rose-200 leading-relaxed mr-8'
+      : 'bg-emerald-950/40 border border-emerald-800/50 rounded-lg p-3.5 text-xs text-stone-200 leading-relaxed mr-8';
+    wrapper.innerHTML = `
+      <div class="font-bold ${isError ? 'text-rose-300' : 'text-emerald-300'} mb-1 flex items-center gap-1.5">
+        <i class="fa-solid ${isError ? 'fa-triangle-exclamation' : 'fa-paw'}"></i> MarbleVet AI
+      </div>
+      <div class="whitespace-pre-wrap">${escapeHtml(text)}</div>
+    `;
+  }
+
+  container.appendChild(wrapper);
+  container.scrollTop = container.scrollHeight;
+  return wrapper;
+}
+
+function resetAIChat() {
+  const container = document.getElementById('ai-chat-messages');
+  container.innerHTML = `
+    <div class="bg-emerald-950/40 border border-emerald-800/50 rounded-lg p-3.5 text-xs text-stone-200 leading-relaxed">
+      <div class="font-bold text-emerald-300 mb-1 flex items-center gap-1.5">
+        <i class="fa-solid fa-paw"></i> MarbleVet AI
+      </div>
+      Chat cleared. How can I help with your pet today?
+    </div>
+  `;
+}
+
+async function handleAIChatSubmit(e) {
+  e.preventDefault();
+  if (currentProfile?.is_banned) {
+    return showToast('Banned accounts cannot use the AI assistant.', 'error');
+  }
+
+  const input = document.getElementById('ai-chat-input');
+  const sendBtn = document.getElementById('btn-ai-send');
+  const prompt = input.value.trim();
+  if (!prompt) return;
+
+  const category = document.getElementById('ai-category').value;
+  const includeLogs = document.getElementById('ai-include-logs').checked;
+
+  let context = '';
+  if (includeLogs) {
+    const myLogs = loadedPosts
+      .filter(p => p.visibility === 'private' && p.user_id === currentUser?.id)
+      .slice(0, 5);
+    if (myLogs.length > 0) {
+      context = myLogs
+        .map(l => `- [${new Date(l.created_at).toLocaleDateString()}] (${l.category}) ${l.title}: ${l.content}`)
+        .join('\n');
+    }
+  }
+
+  appendAIChatBubble('user', prompt);
+  input.value = '';
+  sendBtn.disabled = true;
+  sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Thinking...';
+
+  const loadingBubble = appendAIChatBubble('ai', 'Analyzing your question...');
+
+  try {
+    const reply = await invokeVetAI({ prompt, category, context, mode: 'chat' });
+    loadingBubble.remove();
+    appendAIChatBubble('ai', reply);
+  } catch (err) {
+    loadingBubble.remove();
+    appendAIChatBubble('ai', err.message, true);
+  } finally {
+    sendBtn.disabled = false;
+    sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Ask AI';
+  }
+}
+
+async function handleImproveDraftWithAI() {
+  const title = document.getElementById('post-title').value.trim();
+  const category = document.getElementById('post-category').value;
+  const contentArea = document.getElementById('post-content');
+  const rawNotes = contentArea.value.trim();
+  const btn = document.getElementById('btn-ai-improve-draft');
+
+  if (!rawNotes && !title) {
+    return showToast('Enter a title or rough notes first for AI to organize.', 'error');
+  }
+
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Organizing...';
+
+  try {
+    const reply = await invokeVetAI({
+      prompt: `Rewrite and organize these rough pet health notes into a clear, structured entry (Symptoms/Observations, Timeline/Dosage, and Key Questions) while preserving all factual details:\n\nTitle: ${title}\nNotes: ${rawNotes}`,
+      category,
+      mode: 'organize_draft'
+    });
+    contentArea.value = reply;
+    showToast('Notes organized with MarbleVet AI!', 'success');
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles"></i> Organize with AI';
+  }
+}
+
+async function handleAnalyzeCurrentPostWithAI() {
+  if (!activeModalPostId) return;
+  const post = loadedPosts.find(p => String(p.id) === String(activeModalPostId));
+  if (!post) return;
+
+  const aiBox = document.getElementById('view-post-ai-box');
+  const aiResp = document.getElementById('view-post-ai-response');
+  const btn = document.getElementById('btn-ai-analyze-post');
+
+  aiBox.classList.remove('hidden');
+  aiResp.innerText = 'Analyzing entry with MarbleVet AI...';
+  btn.disabled = true;
+
+  try {
+    const reply = await invokeVetAI({
+      prompt: `Review this pet journal entry and provide helpful care guidance, possible considerations, red flags to watch for, and questions to ask a veterinarian.`,
+      category: post.category || 'general',
+      context: `Title: ${post.title}\nDetails: ${post.content}`,
+      mode: 'analyze_entry'
+    });
+    aiResp.innerText = reply;
+  } catch (err) {
+    aiResp.innerText = `Error: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ============================================================================
@@ -641,12 +826,12 @@ function switchAppTab(tab) {
   if (tab === 'moderator' && role !== 'moderator' && role !== 'admin') return;
   if (tab === 'admin' && role !== 'admin') return;
 
-  ['tab-nav-log', 'tab-nav-community', 'tab-nav-moderator', 'tab-nav-admin'].forEach(id => {
+  ['tab-nav-log', 'tab-nav-community', 'tab-nav-ai', 'tab-nav-moderator', 'tab-nav-admin'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.remove('active');
   });
 
-  ['view-health-log', 'view-community', 'view-moderator', 'view-admin'].forEach(id => {
+  ['view-health-log', 'view-community', 'view-ai', 'view-moderator', 'view-admin'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.add('hidden');
   });
@@ -657,6 +842,9 @@ function switchAppTab(tab) {
   } else if (tab === 'community') {
     document.getElementById('tab-nav-community').classList.add('active');
     document.getElementById('view-community').classList.remove('hidden');
+  } else if (tab === 'ai') {
+    document.getElementById('tab-nav-ai').classList.add('active');
+    document.getElementById('view-ai').classList.remove('hidden');
   } else if (tab === 'moderator') {
     document.getElementById('tab-nav-moderator').classList.add('active');
     document.getElementById('view-moderator').classList.remove('hidden');
@@ -839,7 +1027,7 @@ async function renderPosts() {
   const communityFeed = document.getElementById('community-feed');
   const searchQuery = document.getElementById('search-input').value.toLowerCase();
 
-  // 1. Private Health Log (Strictly user's own private posts)
+  // 1. Private Health Log
   const privatePosts = loadedPosts.filter(p => p.visibility === 'private' && p.user_id === currentUser?.id);
   if (privatePosts.length === 0) {
     logGrid.innerHTML = `
@@ -866,7 +1054,7 @@ async function renderPosts() {
     `).join('');
   }
 
-  // 2. Community Hub (Shows active public posts)
+  // 2. Community Hub
   let publicPosts = loadedPosts.filter(p => p.visibility !== 'private' && (!p.status || p.status === 'active'));
   if (activeCategory !== 'all') {
     publicPosts = publicPosts.filter(p => p.category === activeCategory);
@@ -922,6 +1110,10 @@ async function openPostModal(postId) {
   document.getElementById('view-post-category').innerText = post.category;
   document.getElementById('view-post-date').innerText = new Date(post.created_at).toLocaleString();
   document.getElementById('view-post-content').innerText = post.content;
+
+  // Reset AI insight box when opening a new post
+  document.getElementById('view-post-ai-box').classList.add('hidden');
+  document.getElementById('view-post-ai-response').innerText = '';
 
   const statusBadge = document.getElementById('view-post-status-badge');
   statusBadge.innerText = status.replace('_', ' ');
