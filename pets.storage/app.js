@@ -6,6 +6,7 @@ let modStatusFilter = 'all';
 let loadedPosts = [];
 let allProfiles = [];
 let activeModalPostId = null;
+let aiChatHistory = [];
 
 // Global App Settings (Synced with public.app_settings)
 let appSettings = {
@@ -205,59 +206,90 @@ function setupEventListeners() {
 }
 
 // ============================================================================
-// SUPABASE EDGE FUNCTION AI INTEGRATION (WITH EXPLICIT SESSION & ERROR HANDLING)
+// SUPABASE EDGE FUNCTION AI INTEGRATION
 // ============================================================================
-async function invokeVetAI({ prompt, category = 'general', context = '', mode = 'chat' }) {
+function updateAIStatusBadge(state, label) {
+  const badge = document.getElementById('ai-connection-badge');
+  if (!badge) return;
+
+  badge.innerText = label;
+  badge.className = 'px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border flex items-center gap-1.5 ';
+
+  if (state === 'ready') {
+    badge.className += 'bg-emerald-950/80 text-emerald-300 border-emerald-600/50';
+  } else if (state === 'busy') {
+    badge.className += 'bg-amber-950/80 text-amber-300 border-amber-600/50';
+  } else {
+    badge.className += 'bg-rose-950/80 text-rose-300 border-rose-600/50';
+  }
+}
+
+async function invokeVetAI({ prompt, category = 'general', context = '', mode = 'chat', history = [] }) {
   if (!supabaseClient) {
+    updateAIStatusBadge('error', 'Supabase Offline');
     throw new Error('Supabase client is not initialized. Check config.js.');
   }
 
-  // Ensure an active Supabase Auth session exists before invoking the Edge Function
-  const { data: { session }, error: sessionError } = await supabaseClient.auth.getSession();
-  if (sessionError || !session?.access_token) {
-    throw new Error('No active Supabase session found. Please sign out and sign in with a valid Supabase account.');
-  }
-
-  const functionUrl = `${SUPABASE_URL}/functions/v1/${AI_EDGE_FUNCTION_NAME}`;
+  updateAIStatusBadge('busy', 'AI Processing...');
 
   try {
-    const response = await fetch(functionUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': SUPABASE_ANON_KEY,
-        'Authorization': `Bearer ${session.access_token}`
-      },
-      body: JSON.stringify({ prompt, category, context, mode })
-    });
-
-    const rawText = await response.text();
-    let parsed = {};
-    try {
-      parsed = rawText ? JSON.parse(rawText) : {};
-    } catch {
-      parsed = { error: rawText };
-    }
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        throw new Error(
-          `Edge Function "${AI_EDGE_FUNCTION_NAME}" was not found (404). Make sure it is deployed in Supabase Dashboard -> Edge Functions.`
-        );
+    // Refresh/fetch current session so the Authorization header is always valid
+    const { data: { session } } = await supabaseClient.auth.getSession();
+    const invokeOptions = {
+      body: {
+        prompt,
+        category,
+        context,
+        mode,
+        history: history.slice(-8)
       }
-      throw new Error(parsed.error || `Edge Function error (${response.status}): ${rawText || 'Unknown error'}`);
+    };
+
+    if (session?.access_token) {
+      invokeOptions.headers = {
+        Authorization: `Bearer ${session.access_token}`
+      };
     }
 
-    if (parsed.error) {
-      throw new Error(parsed.error);
+    const { data, error } = await supabaseClient.functions.invoke(AI_EDGE_FUNCTION_NAME, invokeOptions);
+
+    if (error) {
+      let detailedMessage = error.message || 'Edge Function invocation failed.';
+
+      // Extract detailed JSON error message from FunctionsHttpError response context if available
+      if (error.context && typeof error.context.json === 'function') {
+        try {
+          const errBody = await error.context.json();
+          if (errBody?.error) detailedMessage = errBody.error;
+        } catch {
+          // Ignore JSON parse fallback
+        }
+      } else if (error.context && error.context.status === 404) {
+        detailedMessage = `Edge Function "${AI_EDGE_FUNCTION_NAME}" was not found (404). Deploy supabase/functions/${AI_EDGE_FUNCTION_NAME}/index.ts to your Supabase project.`;
+      }
+
+      updateAIStatusBadge('error', 'AI Error');
+      throw new Error(detailedMessage);
     }
 
-    return parsed.reply || 'No response returned from AI.';
+    if (data?.error) {
+      updateAIStatusBadge('error', 'AI Error');
+      throw new Error(data.error);
+    }
+
+    const reply = data?.reply || data?.message || (typeof data === 'string' ? data : null);
+    if (!reply) {
+      updateAIStatusBadge('error', 'Empty AI Reply');
+      throw new Error('The AI Edge Function returned an empty response.');
+    }
+
+    updateAIStatusBadge('ready', 'AI Connected');
+    return reply;
   } catch (err) {
-    // Surface actionable diagnostics if the browser blocks the request (CORS / undeployed / network)
-    if (err instanceof TypeError && err.message.includes('fetch')) {
+    if (err instanceof TypeError && err.message.toLowerCase().includes('fetch')) {
+      updateAIStatusBadge('error', 'Network / CORS Error');
       throw new Error(
-        `Network/CORS error reaching "${AI_EDGE_FUNCTION_NAME}". Verify that the function is deployed in Supabase Edge Functions and "Verify JWT" is toggled off or your session is valid.`
+        `Could not reach "${AI_EDGE_FUNCTION_NAME}". Ensure the Edge Function is deployed in Supabase and its API key secret is configured.`
       );
     }
     throw err;
@@ -292,6 +324,8 @@ function appendAIChatBubble(sender, text, isError = false) {
 }
 
 function resetAIChat() {
+  aiChatHistory = [];
+  updateAIStatusBadge('ready', 'AI Ready');
   const container = document.getElementById('ai-chat-messages');
   container.innerHTML = `
     <div class="bg-emerald-950/40 border border-emerald-800/50 rounded-lg p-3.5 text-xs text-stone-200 leading-relaxed">
@@ -326,6 +360,8 @@ async function handleAIChatSubmit(e) {
       context = myLogs
         .map(l => `- [${new Date(l.created_at).toLocaleDateString()}] (${l.category}) ${l.title}: ${l.content}`)
         .join('\n');
+    } else {
+      context = 'User opted to include private health logs, but currently has 0 saved private records.';
     }
   }
 
@@ -337,7 +373,17 @@ async function handleAIChatSubmit(e) {
   const loadingBubble = appendAIChatBubble('ai', 'Analyzing your question...');
 
   try {
-    const reply = await invokeVetAI({ prompt, category, context, mode: 'chat' });
+    const reply = await invokeVetAI({
+      prompt,
+      category,
+      context,
+      mode: 'chat',
+      history: aiChatHistory
+    });
+
+    aiChatHistory.push({ role: 'user', content: prompt });
+    aiChatHistory.push({ role: 'assistant', content: reply });
+
     loadingBubble.remove();
     appendAIChatBubble('ai', reply);
   } catch (err) {
@@ -835,6 +881,7 @@ function handleSignOut() {
   localStorage.removeItem('marblevet_session');
   currentUser = null;
   currentProfile = null;
+  aiChatHistory = [];
   document.getElementById('nav-user-bar').classList.add('hidden');
   showScreen('auth');
   showToast('Signed out successfully.', 'info');

@@ -307,12 +307,17 @@
               MarbleVet AI Care Assistant
             </h2>
             <p class="text-stone-300 text-xs mt-1">
-              Ask pet care questions, summarize symptoms before a vet visit, or analyze your private health log records securely via Supabase.
+              Ask pet care questions, summarize symptoms before a vet visit, or analyze your private health log records securely via Supabase Edge Functions.
             </p>
           </div>
-          <button id="btn-ai-clear" type="button" class="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 border border-stone-700 text-xs font-semibold self-start">
-            <i class="fa-solid fa-eraser mr-1"></i> Clear Chat
-          </button>
+          <div class="flex items-center gap-2 self-start">
+            <span id="ai-connection-badge" class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border bg-emerald-950/80 text-emerald-300 border-emerald-600/50">
+              AI Ready
+            </span>
+            <button id="btn-ai-clear" type="button" class="px-3 py-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-stone-300 border border-stone-700 text-xs font-semibold">
+              <i class="fa-solid fa-eraser mr-1"></i> Clear Chat
+            </button>
+          </div>
         </div>
 
         <div class="clean-card p-5 space-y-4">
